@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sitzplatzreservierung</title>
+    <style>
+        :root {
+            --bg: #f5f5f0;
+            --text: #222;
+            --free: #4caf50;
+            --reserved: #e57373;
+            --hover: #2196f3;
+            --screen: #333;
+            --card: #fff;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 2rem 1rem;
+            min-height: 100vh;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+        h1 { text-align: center; margin: 0 0 0.5rem; }
+        .subtitle { text-align: center; color: #666; margin: 0 0 2rem; }
+        .stage {
+            background: var(--screen);
+            color: #fff;
+            text-align: center;
+            padding: 0.5rem;
+            border-radius: 8px 8px 40% 40% / 8px 8px 100% 100%;
+            margin: 0 auto 2.5rem;
+            max-width: 70%;
+            letter-spacing: 0.3em;
+            font-size: 0.85rem;
+        }
+        .room { display: grid; gap: 1.5rem; margin-bottom: 2rem; }
+        .row {
+            display: grid;
+            grid-template-columns: 2rem 1fr;
+            align-items: center;
+            gap: 1rem;
+        }
+        .row-label { font-weight: bold; text-align: center; color: #888; }
+        .seats {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .seat {
+            width: 2.5rem;
+            height: 2.5rem;
+            border-radius: 6px 6px 4px 4px;
+            border: none;
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: white;
+            transition: transform 0.1s, background 0.1s;
+        }
+        .seat.free { background: var(--free); }
+        .seat.reserved { background: var(--reserved); }
+        .seat:hover { transform: scale(1.1); background: var(--hover); }
+        .legend {
+            display: flex;
+            gap: 1.5rem;
+            justify-content: center;
+            margin-bottom: 1rem;
+            font-size: 0.9rem;
+        }
+        .legend-item { display: flex; align-items: center; gap: 0.5rem; }
+        .legend-swatch {
+            width: 1rem; height: 1rem; border-radius: 4px;
+        }
+        .reservations {
+            background: var(--card);
+            border-radius: 8px;
+            padding: 1rem 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .reservations h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+        .reservations ul {
+            margin: 0; padding: 0; list-style: none;
+            font-size: 0.9rem; color: #555;
+        }
+        .reservations li { padding: 0.25rem 0; border-bottom: 1px solid #eee; }
+        .reservations li:last-child { border: none; }
+        .empty { color: #999; font-style: italic; }
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 4px;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .toast.show { opacity: 1; }
+        .toast.error { background: #c62828; }
+        footer {
+            text-align: center;
+            color: #999;
+            font-size: 0.8rem;
+            margin-top: 2rem;
+        }
+        footer code {
+            background: #eee;
+            padding: 0.1rem 0.3rem;
+            border-radius: 3px;
+            font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 id="room-title">Sitzplatzreservierung</h1>
+        <p class="subtitle" id="room-subtitle">Wird geladen…</p>
+
+        <div class="stage">BÜHNE</div>
+
+        <div class="legend">
+            <div class="legend-item">
+                <span class="legend-swatch" style="background: var(--free)"></span>frei
+            </div>
+            <div class="legend-item">
+                <span class="legend-swatch" style="background: var(--reserved)"></span>belegt
+            </div>
+        </div>
+
+        <div class="room" id="room"></div>
+
+        <div class="reservations">
+            <h2>Reservierungen</h2>
+            <ul id="reservation-list"></ul>
+        </div>
+
+        <footer>
+            served by pod <code id="pod-name">…</code>
+        </footer>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        let roomInfo = null;
+        let seats = [];
+
+        function toast(msg, isError) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.toggle('error', !!isError);
+            t.classList.add('show');
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => t.classList.remove('show'), 2500);
+        }
+
+        async function loadRoom() {
+            const r = await fetch('/api/room');
+            roomInfo = await r.json();
+            document.getElementById('room-title').textContent = roomInfo.name;
+            document.getElementById('room-subtitle').textContent =
+                `${roomInfo.rows.length} Reihen × ${roomInfo.seatsPerRow} Plätze`;
+            document.getElementById('pod-name').textContent = roomInfo.pod;
+        }
+
+        async function loadSeats() {
+            const r = await fetch('/api/seats');
+            seats = await r.json();
+            render();
+        }
+
+        function render() {
+            if (!roomInfo) return;
+            const room = document.getElementById('room');
+            room.innerHTML = '';
+            for (const rowLabel of roomInfo.rows) {
+                const rowSeats = seats.filter(s => s.row === rowLabel);
+                const rowEl = document.createElement('div');
+                rowEl.className = 'row';
+                rowEl.innerHTML = `<div class="row-label">${rowLabel}</div>
+                    <div class="seats">${rowSeats.map(s => `
+                        <button class="seat ${s.reserved ? 'reserved' : 'free'}"
+                                data-id="${s.id}"
+                                title="${s.reserved ? 'Belegt von ' + escapeHtml(s.name) + ' — Klick zum Stornieren' : 'Klick zum Reservieren'}">
+                            ${s.number}
+                        </button>`).join('')}</div>`;
+                room.appendChild(rowEl);
+            }
+
+            const list = document.getElementById('reservation-list');
+            const reserved = seats.filter(s => s.reserved);
+            if (reserved.length === 0) {
+                list.innerHTML = '<li class="empty">Noch keine Reservierungen.</li>';
+            } else {
+                list.innerHTML = reserved
+                    .map(s => `<li><b>${s.id}</b> — ${escapeHtml(s.name)}</li>`)
+                    .join('');
+            }
+
+            for (const btn of document.querySelectorAll('.seat')) {
+                btn.addEventListener('click', onSeatClick);
+            }
+        }
+
+        function escapeHtml(s) {
+            return String(s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        async function onSeatClick(e) {
+            const id = e.currentTarget.dataset.id;
+            const seat = seats.find(s => s.id === id);
+            if (!seat) return;
+
+            if (seat.reserved) {
+                if (!confirm(`Reservierung für ${id} (${seat.name}) stornieren?`)) return;
+                const r = await fetch(`/api/reserve/${id}`, { method: 'DELETE' });
+                if (r.ok) {
+                    toast(`Reservierung ${id} storniert`);
+                    loadSeats();
+                } else {
+                    toast(`Fehler: ${await r.text()}`, true);
+                }
+            } else {
+                const name = prompt(`Wer reserviert ${id}?`);
+                if (!name || !name.trim()) return;
+                const r = await fetch('/api/reserve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ seat: id, name: name.trim() })
+                });
+                if (r.ok) {
+                    toast(`Platz ${id} für ${name.trim()} reserviert`);
+                    loadSeats();
+                } else {
+                    toast(`Fehler: ${await r.text()}`, true);
+                }
+            }
+        }
+
+        loadRoom().then(loadSeats);
+        setInterval(loadSeats, 5000);
+    </script>
+</body>
+</html>

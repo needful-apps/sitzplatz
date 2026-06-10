@@ -1,0 +1,19 @@
+# Lokales Testen mit: podman compose up --build
+# (oder: podman-compose up --build, je nach Setup)
+services:
+  sitzplatz:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/sitzplatz:dev
+    ports:
+      - "8080:8080"
+    environment:
+      ROOM_NAME: "Kursraum (lokal)"
+      ROOM_ROWS: "A,B,C,D"
+      SEATS_PER_ROW: "6"
+    volumes:
+      - sitzplatz-data:/data
+
+volumes:
+  sitzplatz-data:
